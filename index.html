@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOG Digital Whiteboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --brand: #1B263B;
+  --accent: #E67E22;
+  --white: #FFFFFF;
+  --ink: #F4F6FA;
+  --muted: #AEB8CB;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  font-family: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: #E9ECF1; color: var(--ink);
+  -webkit-user-select: none; user-select: none;
+}
+#stage { position: fixed; inset: 0; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#laser { cursor: crosshair; touch-action: none; }
+
+/* Toolbar */
+#bar {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+  max-width: calc(100vw - 20px);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px;
+  padding: 8px 12px; background: var(--brand); border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(27,38,59,.35); z-index: 10;
+  transition: opacity .2s ease, transform .2s ease;
+}
+body.clean #bar { opacity: 0; pointer-events: none; transform: translate(-50%, -20px); }
+.group { display: flex; align-items: center; gap: 4px; }
+.sep { width: 1px; height: 28px; background: rgba(255,255,255,.18); }
+.logo { background: #fff; border-radius: 8px; padding: 3px 8px; display: flex; align-items: center; }
+.logo img { height: 24px; max-width: 120px; object-fit: contain; display: block; }
+
+button, select {
+  font: inherit; font-size: 12px; font-weight: 600; color: var(--ink);
+  background: rgba(255,255,255,.08); border: 1px solid transparent; border-radius: 10px;
+  padding: 7px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px;
+}
+select { padding-right: 6px; }
+select option { color: #1B263B; background: #fff; }
+button:hover, select:hover { background: rgba(255,255,255,.16); }
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+button[aria-pressed="true"] { background: var(--accent); color: var(--brand); }
+button:disabled { opacity: .4; cursor: default; }
+button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.swatch {
+  width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.55);
+}
+.swatch[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); background-clip: padding-box; }
+.swatch.light { border-color: rgba(255,255,255,.9); }
+input[type="color"] {
+  width: 30px; height: 30px; padding: 0; border: 2px solid rgba(255,255,255,.55);
+  border-radius: 50%; background: none; cursor: pointer;
+}
+input[type="range"] { width: 90px; accent-color: var(--accent); }
+.lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+#sizeVal { font-size: 12px; font-weight: 700; min-width: 20px; text-align: right; }
+
+/* Floating helpers */
+#showBar {
+  position: fixed; right: 14px; bottom: 14px; z-index: 11; opacity: 0; pointer-events: none;
+  background: var(--brand); box-shadow: 0 4px 14px rgba(27,38,59,.3);
+}
+body.clean #showBar { opacity: .35; pointer-events: auto; }
+body.clean #showBar:hover, body.clean #showBar:focus-visible { opacity: 1; }
+#help {
+  position: fixed; top: 76px; right: 14px; width: min(320px, calc(100vw - 28px)); z-index: 12;
+  background: var(--brand); border-radius: 14px; padding: 14px 16px; font-size: 12px; line-height: 1.7;
+  box-shadow: 0 8px 28px rgba(27,38,59,.35); display: none;
+}
+#help.open { display: block; }
+#help h2 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+#help kbd {
+  display: inline-block; min-width: 20px; text-align: center; padding: 0 6px; margin-right: 6px;
+  background: rgba(255,255,255,.12); border-radius: 5px; font: 700 11px/18px 'Montserrat', sans-serif;
+}
+#help p { margin: 8px 0 0; color: var(--muted); }
+
+/* Text entry */
+#txt {
+  position: fixed; z-index: 9; display: none; margin: 0; padding: 0;
+  background: transparent; border: 1px dashed var(--accent); outline: none; resize: none;
+  overflow: hidden; white-space: pre; font-family: 'Montserrat', system-ui, sans-serif; font-weight: 600;
+  -webkit-user-select: text; user-select: text; min-width: 120px;
+}
+#toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 13;
+  background: var(--brand); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity .25s;
+}
+#toast.on { opacity: 1; }
+@media (max-width: 600px) {
+  #bar { top: 6px; padding: 6px 8px; gap: 4px 6px; }
+  .tl { display: none; }
+  input[type="range"] { width: 70px; }
+}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="bg"></canvas>
+  <canvas id="layer"></canvas>
+  <canvas id="live"></canvas>
+  <canvas id="laser" aria-label="Whiteboard drawing area"></canvas>
+</div>
+
+<header id="bar" role="toolbar" aria-label="Whiteboard tools">
+  <div class="logo"><img src="https://assets.cdn.filesafe.space/iKbkS1kF2QVIuTRsqbiz/media/69bb3977d3a72b1bfc329869.png" alt="Standard Operations Group"></div>
+  <div class="sep"></div>
+
+  <div class="group" id="tools">
+    <button data-tool="pen" aria-pressed="true" title="Pen (P)"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg><span class="tl">Pen</span></button>
+    <button data-tool="highlighter" aria-pressed="false" title="Highlighter (H)"><svg viewBox="0 0 24 24"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 01-2.8 0l-5.2-5.2a2 2 0 010-2.8L14 4"/></svg><span class="tl">Highlight</span></button>
+    <button data-tool="eraser" aria-pressed="false" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M20 20H9l-5-5a2 2 0 010-2.8L13 3.5a2 2 0 012.8 0l4.7 4.7a2 2 0 010 2.8L11 20"/></svg><span class="tl">Eraser</span></button>
+    <button data-tool="line" aria-pressed="false" title="Line (L)"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/></svg><span class="tl">Line</span></button>
+    <button data-tool="arrow" aria-pressed="false" title="Arrow (A)"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M9 5h10v10"/></svg><span class="tl">Arrow</span></button>
+    <button data-tool="rect" aria-pressed="false" title="Box (R)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="1"/></svg><span class="tl">Box</span></button>
+    <button data-tool="ellipse" aria-pressed="false" title="Circle (O)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg><span class="tl">Circle</span></button>
+    <button data-tool="text" aria-pressed="false" title="Text (T)"><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg><span class="tl">Text</span></button>
+    <button data-tool="laser" aria-pressed="false" title="Laser pointer (K)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="tl">Laser</span></button>
+  </div>
+  <div class="sep"></div>
+
+  <div class="group" id="colors" role="group" aria-label="Colors">
+    <button class="swatch" data-color="#1B263B" style="background:#1B263B" aria-pressed="true" aria-label="Navy"></button>
+    <button class="swatch" data-color="#E67E22" style="background:#E67E22" aria-pressed="false" aria-label="Orange"></button>
+    <button class="swatch" data-color="#D62839" style="background:#D62839" aria-pressed="false" aria-label="Red"></button>
+    <button class="swatch" data-color="#2E9E5B" style="background:#2E9E5B" aria-pressed="false" aria-label="Green"></button>
+    <button class="swatch" data-color="#2F6FDE" style="background:#2F6FDE" aria-pressed="false" aria-label="Blue"></button>
+    <button class="swatch" data-color="#F5C518" style="background:#F5C518" aria-pressed="false" aria-label="Yellow"></button>
+    <button class="swatch" data-color="#000000" style="background:#000000" aria-pressed="false" aria-label="Black"></button>
+    <button class="swatch light" data-color="#FFFFFF" style="background:#FFFFFF" aria-pressed="false" aria-label="White"></button>
+    <input type="color" id="custom" value="#1B263B" aria-label="Custom color">
+  </div>
+  <div class="sep"></div>
+
+  <div class="group">
+    <label class="lbl" for="size">Size</label>
+    <input type="range" id="size" min="1" max="24" value="4">
+    <span id="sizeVal">4</span>
+  </div>
+  <div class="sep"></div>
+
+  <div class="group">
+    <label class="lbl" for="bgSel">Board</label>
+    <select id="bgSel">
+      <option value="white">White</option>
+      <option value="grid">Grid</option>
+      <option value="dots">Dots</option>
+      <option value="board">Navy board</option>
+    </select>
+  </div>
+  <div class="sep"></div>
+
+  <div class="group">
+    <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+    <button id="clear" title="Clear board (can be undone)"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg><span class="tl">Clear</span></button>
+    <button id="save" title="Save as picture (S)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/></svg><span class="tl">Save</span></button>
+  </div>
+  <div class="sep"></div>
+
+  <div class="group">
+    <button id="clean" title="Hide toolbar for recording (M)"><svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><path d="M4 4l16 16"/></svg><span class="tl">Hide bar</span></button>
+    <button id="helpBtn" aria-expanded="false" aria-controls="help" title="Shortcuts (?)">?</button>
+  </div>
+</header>
+
+<button id="showBar" aria-label="Show toolbar (M)">Show toolbar</button>
+
+<aside id="help" aria-label="Keyboard shortcuts">
+  <h2>Shortcuts</h2>
+  <div><kbd>P</kbd>Pen &nbsp; <kbd>H</kbd>Highlighter &nbsp; <kbd>E</kbd>Eraser</div>
+  <div><kbd>L</kbd>Line &nbsp; <kbd>A</kbd>Arrow &nbsp; <kbd>R</kbd>Box &nbsp; <kbd>O</kbd>Circle</div>
+  <div><kbd>T</kbd>Text &nbsp; <kbd>K</kbd>Laser pointer</div>
+  <div><kbd>Ctrl+Z</kbd>Undo &nbsp; <kbd>Ctrl+Shift+Z</kbd>Redo</div>
+  <div><kbd>M</kbd>Hide / show toolbar &nbsp; <kbd>F</kbd>Full screen</div>
+  <div><kbd>S</kbd>Save picture &nbsp; <kbd>[</kbd> <kbd>]</kbd>Size</div>
+  <p>Hold <b>Shift</b> while drawing a line, arrow, box or circle to keep it straight or even. For text: click, type, then click away (or press Esc) to place it.</p>
+  <p>Tip: record with your screen recorder, press <b>M</b> to hide the toolbar, and use the Laser to point without leaving marks.</p>
+</aside>
+
+<textarea id="txt" rows="1" spellcheck="false" aria-label="Type your text"></textarea>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var bg = $('#bg'), layer = $('#layer'), live = $('#live'), laser = $('#laser');
+  var ctxBg = bg.getContext('2d'), ctxLayer = layer.getContext('2d'),
+      ctxLive = live.getContext('2d'), ctxLaser = laser.getContext('2d');
+  var W = 0, H = 0, dpr = 1;
+  var objects = [], redoStack = [];
+  var state = { tool: 'pen', color: '#1B263B', size: 4, bgMode: 'white' };
+  var current = null, drawing = false, hover = null, trail = [], rafOn = false;
+  var txt = $('#txt'), textPos = null, textOpen = false;
+  var FONT = "'Montserrat', system-ui, sans-serif";
+
+  /* ---------- sizing ---------- */
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    [bg, layer, live, laser].forEach(function (c) {
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    });
+    [ctxBg, ctxLayer, ctxLive, ctxLaser].forEach(function (c) { c.setTransform(dpr, 0, 0, dpr, 0, 0); });
+    drawBg(ctxBg);
+    redraw();
+  }
+
+  function drawBg(ctx) {
+    var m = state.bgMode, dark = m === 'board';
+    ctx.save();
+    ctx.fillStyle = dark ? '#1B263B' : '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    if (m === 'grid' || dark) {
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,.07)' : 'rgba(27,38,59,.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (var x = 0; x <= W; x += 40) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+      for (var y = 0; y <= H; y += 40) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+      ctx.stroke();
+    } else if (m === 'dots') {
+      ctx.fillStyle = 'rgba(27,38,59,.25)';
+      for (var a = 20; a < W; a += 30) for (var b = 20; b < H; b += 30) ctx.fillRect(a, b, 2, 2);
+    }
+    ctx.restore();
+  }
+
+  /* ---------- drawing ---------- */
+  function setStyle(ctx, o) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = o.color; ctx.fillStyle = o.color;
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    if (o.type === 'highlighter') { ctx.globalAlpha = 0.35; ctx.lineWidth = o.size * 4 + 6; ctx.lineCap = 'butt'; }
+    else if (o.type === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = o.size * 5 + 8; }
+    else ctx.lineWidth = o.size;
+  }
+
+  function drawObj(ctx, o) {
+    if (o.type === 'clear') { ctx.clearRect(0, 0, W, H); return; }
+    ctx.save();
+    setStyle(ctx, o);
+    if (o.type === 'pen' || o.type === 'highlighter' || o.type === 'eraser') {
+      var p = o.points;
+      ctx.beginPath();
+      if (p.length === 1) { ctx.moveTo(p[0].x, p[0].y); ctx.lineTo(p[0].x + 0.01, p[0].y); }
+      else {
+        ctx.moveTo(p[0].x, p[0].y);
+        for (var i = 1; i < p.length - 1; i++) {
+          var mx = (p[i].x + p[i + 1].x) / 2, my = (p[i].y + p[i + 1].y) / 2;
+          ctx.quadraticCurveTo(p[i].x, p[i].y, mx, my);
+        }
+        ctx.lineTo(p[p.length - 1].x, p[p.length - 1].y);
+      }
+      ctx.stroke();
+    } else if (o.type === 'line') {
+      ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2, o.y2); ctx.stroke();
+    } else if (o.type === 'arrow') {
+      var ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1), hl = Math.max(14, o.size * 4);
+      ctx.beginPath(); ctx.moveTo(o.x1, o.y1); ctx.lineTo(o.x2, o.y2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(o.x2, o.y2);
+      ctx.lineTo(o.x2 - hl * Math.cos(ang - Math.PI / 6), o.y2 - hl * Math.sin(ang - Math.PI / 6));
+      ctx.moveTo(o.x2, o.y2);
+      ctx.lineTo(o.x2 - hl * Math.cos(ang + Math.PI / 6), o.y2 - hl * Math.sin(ang + Math.PI / 6));
+      ctx.stroke();
+    } else if (o.type === 'rect') {
+      ctx.beginPath(); ctx.rect(Math.min(o.x1, o.x2), Math.min(o.y1, o.y2), Math.abs(o.x2 - o.x1), Math.abs(o.y2 - o.y1)); ctx.stroke();
+    } else if (o.type === 'ellipse') {
+      ctx.beginPath();
+      ctx.ellipse((o.x1 + o.x2) / 2, (o.y1 + o.y2) / 2, Math.abs(o.x2 - o.x1) / 2, Math.abs(o.y2 - o.y1) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (o.type === 'text') {
+      ctx.font = '600 ' + o.fs + 'px ' + FONT;
+      ctx.textBaseline = 'top';
+      var lines = o.text.split('\n');
+      for (var j = 0; j < lines.length; j++) ctx.fillText(lines[j], o.x, o.y + j * o.fs * 1.25);
+    }
+    ctx.restore();
+  }
+
+  function redraw() {
+    ctxLayer.clearRect(0, 0, W, H);
+    for (var i = 0; i < objects.length; i++) drawObj(ctxLayer, objects[i]);
+    updateButtons();
+  }
+
+  function updateButtons() {
+    $('#undo').disabled = objects.length === 0;
+    $('#redo').disabled = redoStack.length === 0;
+  }
+
+  function commit(o) { objects.push(o); redoStack = []; updateButtons(); }
+
+  /* ---------- pointer input ---------- */
+  function pos(e) { return { x: e.clientX, y: e.clientY }; }
+  function isShape(t) { return t === 'line' || t === 'arrow' || t === 'rect' || t === 'ellipse'; }
+
+  laser.addEventListener('pointerdown', function (e) {
+    if (e.button !== undefined && e.button > 0) return;
+    if (textOpen) { finishText(); return; }
+    var p = pos(e);
+    e.preventDefault();
+    laser.setPointerCapture(e.pointerId);
+    var t = state.tool;
+    if (t === 'text') { startText(p.x, p.y); return; }
+    drawing = true;
+    if (t === 'laser') { trail.push({ x: p.x, y: p.y, t: performance.now() }); loop(); return; }
+    if (t === 'pen' || t === 'highlighter' || t === 'eraser') {
+      current = { type: t, color: state.color, size: state.size, points: [p] };
+      if (t !== 'highlighter') drawObj(ctxLayer, current);
+      else drawObj(ctxLive, current);
+    } else if (isShape(t)) {
+      current = { type: t, color: state.color, size: state.size, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+    }
+  });
+
+  laser.addEventListener('pointermove', function (e) {
+    var p = pos(e);
+    hover = p;
+    if (drawing && state.tool === 'laser') { trail.push({ x: p.x, y: p.y, t: performance.now() }); loop(); return; }
+    if (drawing && current) {
+      var t = current.type;
+      if (t === 'pen' || t === 'eraser') {
+        var pts = current.points, a = pts[pts.length - 1];
+        pts.push(p);
+        ctxLayer.save(); setStyle(ctxLayer, current);
+        ctxLayer.beginPath(); ctxLayer.moveTo(a.x, a.y); ctxLayer.lineTo(p.x, p.y); ctxLayer.stroke();
+        ctxLayer.restore();
+      } else if (t === 'highlighter') {
+        current.points.push(p);
+        ctxLive.clearRect(0, 0, W, H); drawObj(ctxLive, current);
+      } else {
+        var x2 = p.x, y2 = p.y;
+        if (e.shiftKey) {
+          var dx = x2 - current.x1, dy = y2 - current.y1;
+          if (t === 'line' || t === 'arrow') {
+            var len = Math.hypot(dx, dy), ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+            x2 = current.x1 + len * Math.cos(ang); y2 = current.y1 + len * Math.sin(ang);
+          } else {
+            var s = Math.max(Math.abs(dx), Math.abs(dy));
+            x2 = current.x1 + (dx < 0 ? -s : s); y2 = current.y1 + (dy < 0 ? -s : s);
+          }
+        }
+        current.x2 = x2; current.y2 = y2;
+        ctxLive.clearRect(0, 0, W, H); drawObj(ctxLive, current);
+      }
+    }
+    if (state.tool === 'eraser' || state.tool === 'laser') overlay(performance.now());
+  });
+
+  function endStroke(e) {
+    if (!drawing) return;
+    drawing = false;
+    if (state.tool === 'laser') return;
+    if (!current) return;
+    var o = current; current = null;
+    if (o.type === 'highlighter' || isShape(o.type)) {
+      var tiny = isShape(o.type) && Math.hypot(o.x2 - o.x1, o.y2 - o.y1) < 3;
+      ctxLive.clearRect(0, 0, W, H);
+      if (tiny) return;
+      drawObj(ctxLayer, o);
+    }
+    commit(o);
+  }
+  laser.addEventListener('pointerup', endStroke);
+  laser.addEventListener('pointercancel', endStroke);
+  laser.addEventListener('pointerleave', function () { hover = null; if (!drawing) overlay(performance.now()); });
+
+  /* ---------- laser + eraser ring overlay ---------- */
+  function overlay(now) {
+    ctxLaser.clearRect(0, 0, W, H);
+    var life = 900;
+    trail = trail.filter(function (pt) { return now - pt.t < life; });
+    if (trail.length > 1) {
+      ctxLaser.save();
+      ctxLaser.lineCap = 'round'; ctxLaser.lineJoin = 'round';
+      for (var i = 1; i < trail.length; i++) {
+        var k = 1 - (now - trail[i].t) / life;
+        ctxLaser.strokeStyle = 'rgba(230,126,34,' + (0.15 + 0.6 * k).toFixed(3) + ')';
+        ctxLaser.lineWidth = 3 + 7 * k;
+        ctxLaser.beginPath(); ctxLaser.moveTo(trail[i - 1].x, trail[i - 1].y); ctxLaser.lineTo(trail[i].x, trail[i].y); ctxLaser.stroke();
+      }
+      ctxLaser.restore();
+    }
+    if (hover && state.tool === 'laser') {
+      var g = ctxLaser.createRadialGradient(hover.x, hover.y, 0, hover.x, hover.y, 20);
+      g.addColorStop(0, 'rgba(255,90,40,.95)'); g.addColorStop(.35, 'rgba(230,126,34,.7)'); g.addColorStop(1, 'rgba(230,126,34,0)');
+      ctxLaser.fillStyle = g; ctxLaser.beginPath(); ctxLaser.arc(hover.x, hover.y, 20, 0, Math.PI * 2); ctxLaser.fill();
+    }
+    if (hover && state.tool === 'eraser') {
+      ctxLaser.save();
+      ctxLaser.strokeStyle = state.bgMode === 'board' ? '#fff' : '#1B263B';
+      ctxLaser.lineWidth = 1.5;
+      ctxLaser.beginPath(); ctxLaser.arc(hover.x, hover.y, (state.size * 5 + 8) / 2, 0, Math.PI * 2); ctxLaser.stroke();
+      ctxLaser.restore();
+    }
+  }
+  function loop() {
+    if (rafOn) return;
+    rafOn = true;
+    (function tick(now) {
+      overlay(now || performance.now());
+      if (trail.length) requestAnimationFrame(tick); else rafOn = false;
+    })();
+  }
+
+  /* ---------- text tool ---------- */
+  function fontSize() { return 14 + state.size * 3; }
+  function startText(x, y) {
+    textPos = { x: x, y: y };
+    var fs = fontSize();
+    txt.style.display = 'block';
+    txt.style.left = (x - 1) + 'px'; txt.style.top = (y - 1) + 'px';
+    txt.style.fontSize = fs + 'px'; txt.style.lineHeight = (fs * 1.25) + 'px';
+    txt.style.color = state.color;
+    txt.value = ''; txt.rows = 1; txt.style.width = '160px'; txt.style.height = (fs * 1.25 + 2) + 'px';
+    textOpen = true;
+    setTimeout(function () { txt.focus(); }, 0);
+  }
+  function fitText() {
+    var lines = txt.value.split('\n'), fs = fontSize(), w = 160;
+    var m = ctxLive; m.save(); m.font = '600 ' + fs + 'px ' + FONT;
+    lines.forEach(function (l) { w = Math.max(w, m.measureText(l).width + fs); });
+    m.restore();
+    txt.style.width = Math.min(w, W - textPos.x - 10) + 'px';
+    txt.style.height = (lines.length * fs * 1.25 + 2) + 'px';
+  }
+  function finishText() {
+    if (!textOpen) return;
+    textOpen = false;
+    var v = txt.value.replace(/\s+$/, '');
+    txt.style.display = 'none';
+    if (v) {
+      var o = { type: 'text', color: state.color, size: state.size, fs: fontSize(), x: textPos.x, y: textPos.y, text: v };
+      drawObj(ctxLayer, o); commit(o);
+    }
+  }
+  txt.addEventListener('input', fitText);
+  txt.addEventListener('keydown', function (e) {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); finishText(); }
+  });
+  txt.addEventListener('blur', function () { setTimeout(finishText, 0); });
+
+  /* ---------- actions ---------- */
+  function setTool(t) {
+    if (textOpen) finishText();
+    state.tool = t;
+    document.querySelectorAll('#tools button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tool === t)); });
+    laser.style.cursor = t === 'text' ? 'text' : (t === 'laser' || t === 'eraser') ? 'none' : 'crosshair';
+    ctxLaser.clearRect(0, 0, W, H);
+  }
+  function setColor(c) {
+    state.color = c;
+    var found = false;
+    document.querySelectorAll('#colors .swatch').forEach(function (b) {
+      var on = b.dataset.color.toLowerCase() === c.toLowerCase();
+      if (on) found = true;
+      b.setAttribute('aria-pressed', String(on));
+    });
+    if (/^#[0-9a-f]{6}$/i.test(c)) $('#custom').value = c;
+    if (textOpen) txt.style.color = c;
+  }
+  function undo() {
+    if (textOpen) { finishText(); }
+    if (!objects.length) return;
+    redoStack.push(objects.pop()); redraw();
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    objects.push(redoStack.pop()); redraw();
+  }
+  function clearBoard() {
+    if (textOpen) finishText();
+    if (!objects.length || objects[objects.length - 1].type === 'clear') return;
+    commit({ type: 'clear' }); redraw(); toast('Board cleared. Press Undo to bring it back.');
+  }
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('on'); }, 2200);
+  }
+  function save() {
+    if (textOpen) finishText();
+    try {
+      var out = document.createElement('canvas');
+      out.width = bg.width; out.height = bg.height;
+      var c = out.getContext('2d');
+      c.drawImage(bg, 0, 0); c.drawImage(layer, 0, 0);
+      var d = new Date(), pad = function (n) { return String(n).padStart(2, '0'); };
+      var name = 'whiteboard-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.png';
+      out.toBlob(function (blob) {
+        if (!blob) { toast('Could not save the picture.'); return; }
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        toast('Saved ' + name);
+      }, 'image/png');
+    } catch (err) { toast('Saving is blocked here. Open the file in your browser to save pictures.'); }
+  }
+  function toggleClean(force) {
+    var on = force === undefined ? !document.body.classList.contains('clean') : force;
+    document.body.classList.toggle('clean', on);
+    if (on) { $('#help').classList.remove('open'); $('#helpBtn').setAttribute('aria-expanded', 'false'); toast('Toolbar hidden. Press M to bring it back.'); }
+  }
+  function fullscreen() {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    } catch (err) { toast('Full screen is not available here.'); }
+  }
+  function toggleHelp() {
+    var h = $('#help'), on = !h.classList.contains('open');
+    h.classList.toggle('open', on); $('#helpBtn').setAttribute('aria-expanded', String(on));
+  }
+  function setSize(n) {
+    n = Math.max(1, Math.min(24, n)); state.size = n;
+    $('#size').value = n; $('#sizeVal').textContent = n;
+  }
+
+  /* ---------- wire up UI ---------- */
+  document.querySelectorAll('#tools button').forEach(function (b) { b.addEventListener('click', function () { setTool(b.dataset.tool); }); });
+  document.querySelectorAll('#colors .swatch').forEach(function (b) { b.addEventListener('click', function () { setColor(b.dataset.color); }); });
+  $('#custom').addEventListener('input', function (e) { setColor(e.target.value); });
+  $('#size').addEventListener('input', function (e) { setSize(parseInt(e.target.value, 10)); });
+  $('#bgSel').addEventListener('change', function (e) {
+    var prev = state.bgMode; state.bgMode = e.target.value;
+    if (state.bgMode === 'board' && state.color.toLowerCase() === '#1b263b') setColor('#FFFFFF');
+    if (prev === 'board' && state.bgMode !== 'board' && state.color.toLowerCase() === '#ffffff') setColor('#1B263B');
+    drawBg(ctxBg);
+  });
+  $('#undo').addEventListener('click', undo);
+  $('#redo').addEventListener('click', redo);
+  $('#clear').addEventListener('click', clearBoard);
+  $('#save').addEventListener('click', save);
+  $('#clean').addEventListener('click', function () { toggleClean(true); });
+  $('#showBar').addEventListener('click', function () { toggleClean(false); });
+  $('#helpBtn').addEventListener('click', toggleHelp);
+
+  var keyTools = { p: 'pen', h: 'highlighter', e: 'eraser', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', t: 'text', k: 'laser' };
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return;
+    var k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (keyTools[k]) { e.preventDefault(); setTool(keyTools[k]); }
+    else if (k === 'm') toggleClean();
+    else if (k === 'f') fullscreen();
+    else if (k === 's') { e.preventDefault(); save(); }
+    else if (k === '?' ) toggleHelp();
+    else if (k === '[') setSize(state.size - 1);
+    else if (k === ']') setSize(state.size + 1);
+    else if (k === 'escape') { $('#help').classList.remove('open'); $('#helpBtn').setAttribute('aria-expanded', 'false'); }
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+  setSize(4);
+  setColor('#1B263B');
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load("600 20px 'Montserrat'").then(redraw).catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
